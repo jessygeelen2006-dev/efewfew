@@ -34,7 +34,8 @@ export const drawWrappedText = (
 export const drawFrame = (
   ctx: CanvasRenderingContext2D,
   time: number,
-  data: VideoData
+  data: VideoData,
+  listStartTime: number = TIMING.LIST_START // Add optional parameter with default
 ) => {
   const { hook, items, theme, revealDuration } = data;
   const width = VIDEO_WIDTH;
@@ -101,7 +102,7 @@ export const drawFrame = (
     // Strict Sequential Logic:
     // The next item starts EXACTLY when the previous one finishes.
     // Start Time = List Start + (Index * Duration)
-    const itemRevealStart = TIMING.LIST_START + (index * duration);
+    const itemRevealStart = listStartTime + (index * duration);
     
     // Calculate progress (0 to 1)
     let revealProgress = 0;

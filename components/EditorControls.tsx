@@ -15,7 +15,7 @@ const EditorControls: React.FC<EditorControlsProps> = ({ data, onChange, onExpor
   const [isGenerating, setIsGenerating] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const applyGeneratedData = async (response: { hook: string, items: { label: string, text: string, speech: string }[] }) => {
+  const applyGeneratedData = async (response: { hook: string, hookSpeech: string, items: { label: string, text: string, speech: string }[] }) => {
     const newItems = response.items.map((item, idx) => ({
       id: idx.toString(),
       label: item.label,
@@ -265,7 +265,8 @@ const EditorControls: React.FC<EditorControlsProps> = ({ data, onChange, onExpor
           <textarea
             value={data.hook}
             onChange={(e) => onChange({ ...data, hook: e.target.value })}
-            className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-sky-500 outline-none h-20 resize-none font-bold text-lg"
+            className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-sky-500 outline-none h-20 resize-none font-bold text-lg mb-2"
+            placeholder="Title on screen..."
           />
         </div>
 
@@ -324,7 +325,7 @@ const EditorControls: React.FC<EditorControlsProps> = ({ data, onChange, onExpor
                 <input 
                     type="range" 
                     min="0.5" 
-                    max="7.0" 
+                    max="10.0" 
                     step="0.1" 
                     value={data.revealDuration || 1.5} 
                     onChange={(e) => onChange({ ...data, revealDuration: parseFloat(e.target.value) })}

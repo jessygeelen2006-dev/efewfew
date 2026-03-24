@@ -18,12 +18,19 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
   const [currentTime, setCurrentTime] = useState(0);
   const requestRef = useRef<number>(0);
   
+  // Audio Context and Buffers
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const audioBuffersRef = useRef<Map<number | string, AudioBuffer>>(new Map()); // Use string 'hook' for hook audio
+  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
+  const playedIndicesRef = useRef<Set<number | string>>(new Set());
+
   // Calculate total duration based on dynamic reveal speed
-  // Start Time + (Number of items * Duration per item) + End Buffer
+  // Start Time = Fixed Start Time
+  const listStartTime = TIMING.LIST_START;
   const durationPerItem = data.revealDuration || 1.5;
   const itemCount = data.items.length;
   // Increased buffer to 4s to allow last audio to finish
-  const totalDuration = TIMING.LIST_START + (itemCount * durationPerItem) + 4; 
+  const totalDuration = listStartTime + (itemCount * durationPerItem) + 4; 
 
   // Drawing Loop
   const render = (time: number) => {
@@ -31,14 +38,8 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    drawFrame(ctx, time, data);
+    drawFrame(ctx, time, data, listStartTime);
   };
-
-  // Audio Context and Buffers
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const audioBuffersRef = useRef<Map<number, AudioBuffer>>(new Map());
-  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
-  const playedIndicesRef = useRef<Set<number>>(new Set());
 
   // Initialize Audio Context
   useEffect(() => {
@@ -52,16 +53,37 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
     const loadBuffers = async () => {
       if (!audioContextRef.current) return;
       
-      const newBuffers = new Map<number, AudioBuffer>();
+      const newBuffers = new Map<number | string, AudioBuffer>();
       
       for (let i = 0; i < data.items.length; i++) {
         const item = data.items[i];
         if (item.audioUrl) {
           try {
             const response = await fetch(item.audioUrl);
+            if (!response.ok) throw new Error(`Fetch failed with status ${response.status}`);
             const arrayBuffer = await response.arrayBuffer();
-            const audioBuffer = await audioContextRef.current.decodeAudioData(arrayBuffer);
-            newBuffers.set(i, audioBuffer);
+            
+            if (arrayBuffer.byteLength === 0) {
+              throw new Error("Received empty audio data");
+            }
+
+            // Diagnostic: Check first few bytes (ID3 or MP3 sync)
+            const view = new Uint8Array(arrayBuffer);
+            const header = Array.from(view.slice(0, 4)).map(b => b.toString(16).padStart(2, '0')).join(' ');
+            console.log(`Item ${i} audio header: ${header}, size: ${arrayBuffer.byteLength}`);
+
+            try {
+              const audioBuffer = await audioContextRef.current.decodeAudioData(arrayBuffer);
+              newBuffers.set(i, audioBuffer);
+            } catch (decodeError) {
+              console.error(`Decode error for item ${i}:`, decodeError);
+              // If it's a small buffer, it might be an error message hidden in a 200 response
+              if (arrayBuffer.byteLength < 1000) {
+                const text = new TextDecoder().decode(view);
+                console.error(`Potential error message in audio data: ${text}`);
+              }
+              throw decodeError;
+            }
           } catch (e) {
             console.error(`Failed to load audio for item ${i}`, e);
           }
@@ -74,13 +96,13 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
   }, [data.items]);
 
   // Play Audio Helper
-  const playAudio = (index: number, startTime: number = 0, destination?: MediaStreamAudioDestinationNode) => {
-    if (!audioContextRef.current || !audioBuffersRef.current.has(index)) return;
+  const playAudio = (key: number | string, startTime: number = 0, destination?: MediaStreamAudioDestinationNode) => {
+    if (!audioContextRef.current || !audioBuffersRef.current.has(key)) return;
     
     // Stop any currently playing audio to prevent overlap
     stopAllAudio();
 
-    const buffer = audioBuffersRef.current.get(index);
+    const buffer = audioBuffersRef.current.get(key);
     if (!buffer) return;
 
     const source = audioContextRef.current.createBufferSource();
@@ -123,7 +145,7 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
           
           // Check for audio triggers
           data.items.forEach((_, index) => {
-             const itemStart = TIMING.LIST_START + (index * (data.revealDuration || 1.5));
+             const itemStart = listStartTime + (index * (data.revealDuration || 1.5));
              // If we just passed the start time and haven't played it yet
              if (next >= itemStart && prev < itemStart && !playedIndicesRef.current.has(index)) {
                  playAudio(index);
@@ -146,7 +168,7 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
     return () => {
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [isPlaying, totalDuration, data]);
+  }, [isPlaying, totalDuration, data, listStartTime]);
 
   // Effect to draw whenever currentTime changes
   useEffect(() => {
@@ -242,7 +264,7 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
             
             // Check audio triggers for recording
             data.items.forEach((_, index) => {
-                const itemStart = TIMING.LIST_START + (index * (data.revealDuration || 1.5));
+                const itemStart = listStartTime + (index * (data.revealDuration || 1.5));
                 // Use a small epsilon or check if we passed it in this frame
                 // Since we are driving manually, we can just check if elapsed >= start and not played
                 if (elapsed >= itemStart && !playedIndicesRef.current.has(index)) {
@@ -261,6 +283,7 @@ const VideoPreview = forwardRef<VideoPreviewRef, VideoPreviewProps>(({ data }, r
             }
             
             setCurrentTime(elapsed); 
+            // Pass listStartTime to drawFrame so it knows when to start revealing
             render(elapsed);
             
             requestAnimationFrame(recordLoop);

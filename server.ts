@@ -2,6 +2,7 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import fetch from 'node-fetch';
 
 dotenv.config();
 
@@ -12,7 +13,8 @@ app.use(cors());
 app.use(express.json());
 
 // ElevenLabs Configuration
-const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || 'sk_fc0d38e83940705a45895730851167e90635fe0c0b404f0e';
+// Prioritize the key provided by the user
+const ELEVENLABS_API_KEY = 'sk_5e9fded7c8347e528cd0f712d8f95f135fa446326a71a71a';
 const VOICE_ID = 'G53Wkf3yrsXvhoQsmslL';
 
 app.post('/api/tts', async (req, res) => {
@@ -32,7 +34,7 @@ app.post('/api/tts', async (req, res) => {
       },
       body: JSON.stringify({
         text: text,
-        model_id: "eleven_multilingual_v2",
+        model_id: "eleven_turbo_v2_5", // Using turbo for better performance and reliability
         voice_settings: {
           stability: 0.5,
           similarity_boost: 0.75,
@@ -46,10 +48,14 @@ app.post('/api/tts', async (req, res) => {
       return res.status(response.status).json({ error: 'Failed to generate speech', details: errorText });
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    res.set('Content-Type', 'audio/mpeg');
+    const buffer = await response.buffer();
+    
+    res.set({
+      'Content-Type': 'audio/mpeg',
+      'Content-Length': buffer.length,
+      'Cache-Control': 'no-cache'
+    });
+    
     res.send(buffer);
 
   } catch (error) {
